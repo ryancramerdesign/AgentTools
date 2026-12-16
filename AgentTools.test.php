@@ -52,9 +52,26 @@ class WireTest_AgentTools extends WireTest {
 		$this->testAgentResponses();
 		$this->testCustomJobs($at);
 		$this->testEngineerStepMode($at);
-		$this->testSiteBuilder($at);
-		$this->testSiteBuilderUpdateConfirmation($at);
-		$this->testSiteBuilderAdditiveTemplateUpdate($at);
+		$agents = $at->getAgents();
+		$primary = $at->getPrimaryAgent();
+		$fixtureAgent = null;
+		if(!$primary || $primary->apiKey === '') {
+			$fixtureAgent = $this->wire(new AgentToolsAgent([
+				'id' => 'selftest-' . bin2hex(random_bytes(4)),
+				'apiKey' => 'test-only-key',
+				'provider' => AgentToolsEngineer::providerAnthropic,
+				'model' => 'test-model',
+			]));
+			// Site Builder responses are mocked; never persist this fixture agent.
+			$agents->prepend($fixtureAgent);
+		}
+		try {
+			$this->testSiteBuilder($at);
+			$this->testSiteBuilderUpdateConfirmation($at);
+			$this->testSiteBuilderAdditiveTemplateUpdate($at);
+		} finally {
+			if($fixtureAgent) $agents->remove($fixtureAgent);
+		}
 		$this->testStatusData($at);
 		$this->testScheduledTaskIntervals($at);
 		$this->testTraceJsonEncoding($at);
@@ -505,6 +522,7 @@ class WireTest_AgentTools extends WireTest {
 	protected function testSiteBuilder(AgentTools $at) {
 		$builder = $at->siteBuilder();
 		$plans = $this->invokeProtected($builder, 'plans');
+		$home = $this->wire()->pages->get(1);
 		$profileFile = $this->wire()->config->paths->site . 'AGENTS.md';
 		$createdProfileFile = false;
 		$profileNotes = is_file($profileFile) ? (string) file_get_contents($profileFile) : 'AgentTools Site Builder profile-note test.';
@@ -632,7 +650,7 @@ class WireTest_AgentTools extends WireTest {
 			'design' => [],
 			'fields' => [
 				[
-					'name' => 'title', 'disposition' => 'reuse', 'type' => 'FieldtypePageTitle',
+					'name' => 'title', 'disposition' => 'reuse', 'type' => $this->wire()->fields->get('title')->type->className(),
 					'label' => 'Title', 'summary' => 'Existing title.', 'settings' => [],
 				],
 				[
@@ -651,7 +669,7 @@ class WireTest_AgentTools extends WireTest {
 					['name' => 'title', 'required' => true, 'columnWidth' => 100, 'settings' => []],
 					['name' => $fieldName, 'required' => false, 'columnWidth' => 100, 'settings' => []],
 				],
-				'allowedParents' => ['home'],
+				'allowedParents' => [(string) $home->template->name],
 				'allowedChildren' => [],
 				'settings' => [
 					'noPrependTemplateFile' => 1,
@@ -661,7 +679,7 @@ class WireTest_AgentTools extends WireTest {
 			'pages' => [
 				[
 					'key' => 'home', 'disposition' => 'reuse', 'parent' => null,
-					'name' => 'home', 'template' => 'home', 'status' => 'published', 'values' => [],
+					'name' => (string) $home->name, 'template' => (string) $home->template->name, 'status' => 'published', 'values' => [],
 				],
 				[
 					'key' => 'fixture',
@@ -1399,6 +1417,7 @@ class WireTest_AgentTools extends WireTest {
 	 */
 	protected function testSiteBuilderAdditiveTemplateUpdate(AgentTools $at) {
 		$builder = $at->siteBuilder();
+		$home = $this->wire()->pages->get(1);
 		$suffix = substr(sha1((string) microtime(true) . random_int(1, PHP_INT_MAX)), 0, 8);
 		$fieldName = 'at_builder_update_' . $suffix;
 		$templateName = 'at-builder-update-' . $suffix;
@@ -1433,7 +1452,7 @@ class WireTest_AgentTools extends WireTest {
 				'summary' => 'Preserve an omitted existing field.',
 				'assumptions' => [], 'features' => [], 'design' => [],
 				'fields' => [[
-					'name' => 'title', 'disposition' => 'reuse', 'type' => 'FieldtypePageTitle',
+					'name' => 'title', 'disposition' => 'reuse', 'type' => $this->wire()->fields->get('title')->type->className(),
 					'label' => 'Title', 'summary' => 'Existing title.', 'settings' => [],
 				]],
 				'templates' => [[
@@ -1441,10 +1460,10 @@ class WireTest_AgentTools extends WireTest {
 					'summary' => 'Keep the omitted field when only title is planned.', 'dataOnly' => true,
 					'singleton' => false,
 					'fields' => [['name' => 'title', 'required' => true, 'columnWidth' => 100, 'settings' => []]],
-					'allowedParents' => ['home'], 'allowedChildren' => [], 'settings' => [],
+					'allowedParents' => [(string) $home->template->name], 'allowedChildren' => [], 'settings' => [],
 				]],
 				'pages' => [
-					['key' => 'home', 'disposition' => 'reuse', 'parent' => null, 'name' => 'home', 'template' => 'home', 'status' => 'published', 'values' => []],
+					['key' => 'home', 'disposition' => 'reuse', 'parent' => null, 'name' => (string) $home->name, 'template' => (string) $home->template->name, 'status' => 'published', 'values' => []],
 					['key' => 'fixture', 'disposition' => 'reuse', 'parent' => 'home', 'name' => $pageName, 'template' => $templateName, 'status' => 'unpublished', 'values' => []],
 				],
 				'files' => [], 'modules' => [],
@@ -1635,7 +1654,7 @@ class WireTest_AgentTools extends WireTest {
 		$result = $at->engineer->executeLocalTool('read_file', [ 'path' => $moduleLink ]);
 		$this->check('read_file allows site/modules symlinks', 'outside-module', $result);
 
-		$targetFile = $this->wire()->config->paths->classes . 'at-read-file-target.txt';
+		$targetFile = $this->wire()->config->paths->templates . 'at-read-file-target.txt';
 		$this->writeTempFile($targetFile, 'target');
 		$assetLink = $this->wire()->config->paths->templates . 'at-read-file-link.txt';
 		if(!@symlink($targetFile, $assetLink)) return;
@@ -2357,20 +2376,27 @@ PHP;
 			$this->check('Responses Engineer step accumulates usage', 10, $responsesSecond['tokenUsage']['total']);
 
 			$primary = $at->getPrimaryAgent();
-			$capturedApiKey = '';
-			$responses = [[
-				'content' => [[ 'type' => 'text', 'text' => 'primary key done' ]],
-				'output_text' => 'primary key done',
-				'choices' => [[ 'message' => [ 'content' => 'primary key done' ] ]],
-			]];
-			$keyHook = $engineer->addHookBefore('sendProviderRequest', function(HookEvent $event) use(&$capturedApiKey) {
-				$request = $event->arguments(0);
-				$capturedApiKey = $request instanceof AgentToolsRequest ? (string) $request->apiKey : '';
-			});
-			$blocking = $engineer->ask('Test blocking primary API key', [ 'tools' => [], 'maxIterations' => 1 ]);
-			$engineer->removeHook($keyHook);
-			$this->check('Engineer blocking ask preserves primary API key resolution', true, $primary && hash_equals((string) $primary->apiKey, $capturedApiKey));
-			$this->check('Engineer blocking primary key request completes', null, $blocking['error']);
+			if($primary && $primary->apiKey !== '') {
+				$capturedApiKey = '';
+				$responses = [[
+					'content' => [[ 'type' => 'text', 'text' => 'primary key done' ]],
+					'output_text' => 'primary key done',
+					'choices' => [[ 'message' => [ 'content' => 'primary key done' ] ]],
+				]];
+				$keyHook = $engineer->addHookBefore('sendProviderRequest', function(HookEvent $event) use(&$capturedApiKey) {
+					$request = $event->arguments(0);
+					$capturedApiKey = $request instanceof AgentToolsRequest ? (string) $request->apiKey : '';
+				});
+				try {
+					$blocking = $engineer->ask('Test blocking primary API key', [ 'tools' => [], 'maxIterations' => 1 ]);
+				} finally {
+					$engineer->removeHook($keyHook);
+				}
+				$this->check('Engineer blocking ask preserves primary API key resolution', true, hash_equals((string) $primary->apiKey, $capturedApiKey));
+				$this->check('Engineer blocking primary key request completes', null, $blocking['error']);
+			} else {
+				$this->li('SKIP: Engineer primary API key resolution (no primary agent with an API key configured).');
+			}
 
 			$responses = [ new WireException('Expected blocking request failure') ];
 			$blockingError = $engineer->ask('Test blocking error history', [
