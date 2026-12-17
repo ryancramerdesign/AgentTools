@@ -730,7 +730,9 @@ class AgentTools extends WireData implements Module, ConfigurableModule {
 	protected function getWireTestsFailedCount(Wire $tests): int {
 		try {
 			$property = new \ReflectionProperty($tests, 'failed');
-			$property->setAccessible(true);
+			if(PHP_VERSION_ID < 80100) {
+				$property->setAccessible(true);
+			}
 			return (int) $property->getValue($tests);
 		} catch(\Throwable $e) {
 			return 0;

@@ -381,7 +381,9 @@ class WireTest_AgentTools extends WireTest {
 			$modules->saveConfig($at, $original);
 			foreach($restoreKeys as $key) $at->set($key, $original[$key] ?? '');
 			$property = new \ReflectionProperty($at, 'agents');
-			$property->setAccessible(true);
+			if(PHP_VERSION_ID < 80100) {
+				$property->setAccessible(true);
+			}
 			$property->setValue($at, null);
 		}
 	}
@@ -1741,7 +1743,9 @@ PHP;
 		// Use in-memory bookkeeping and sitemap stubs while exercising the real runners.
 		$at->sitemap();
 		$property = new \ReflectionProperty($at, 'helpers');
-		$property->setAccessible(true);
+		if(PHP_VERSION_ID < 80100) {
+			$property->setAccessible(true);
+		}
 		$originalHelpers = $property->getValue($at);
 		$testMigrations = new class($at) extends AgentToolsMigrations {
 			public $applied = [];
@@ -2512,7 +2516,9 @@ PHP;
 	 */
 	protected function invokeProtected($object, string $method, array $args = []) {
 		$reflection = new \ReflectionMethod($object, $method);
-		$reflection->setAccessible(true);
+		if(PHP_VERSION_ID < 80100) {
+			$reflection->setAccessible(true);
+		}
 		return $reflection->invokeArgs($object, $args);
 	}
 
